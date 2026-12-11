@@ -1,0 +1,1010 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MDPG341 · System 3 Sandbox · Armature-Controlled DC Motor with Gear Train and Load</title>
+<style>
+:root{--bg:#f3f5f8;--card:#fff;--ink:#1b2331;--muted:#5b6474;--line:#d8dee8;--accent:#0b5c8f;--gold:#b7862b;--ok:#1d7447;--warn:#9a5b00;--bad:#b3261e;--code:#f4f7fb}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.5 "Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:#0c2f4a;color:#fff;padding:16px 24px}
+header h1{margin:0;font-size:19px;font-weight:600}
+header p{margin:4px 0 0;color:#b8cadb;font-size:13px}
+.layout{display:grid;grid-template-columns:330px minmax(0,1fr);gap:16px;padding:16px;max-width:1520px;margin:0 auto}
+@media (max-width:1000px){.layout{grid-template-columns:1fr}.sidebar{position:static!important;max-height:none!important}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+.card h2{margin:0 0 12px;font-size:16px;color:var(--accent);border-bottom:1px solid var(--line);padding-bottom:6px}
+.sidebar{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow:auto}
+.prow{margin-bottom:12px}
+.plabel{display:flex;justify-content:space-between;gap:8px;font-weight:600;font-size:13px}
+.unit{color:var(--muted);font-weight:400;white-space:nowrap}
+.pctl{display:flex;gap:8px;align-items:center;margin-top:4px}
+.pctl input[type=range]{flex:1}
+.pctl input[type=number]{width:110px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;font-family:Consolas,monospace}
+.range-note{font-size:11px;color:var(--muted)}
+button{background:var(--accent);color:#fff;border:0;border-radius:6px;padding:7px 12px;cursor:pointer;font:13px "Segoe UI",Arial,sans-serif;margin:2px}
+button.alt{background:#e7edf4;color:var(--ink)}
+button:hover{filter:brightness(1.07)}
+select,input[type=number]{font:inherit}
+.controls-inline{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-bottom:10px;font-size:13px}
+.controls-inline label{display:flex;gap:6px;align-items:center}
+.controls-inline input[type=number]{width:90px;padding:3px 5px;border:1px solid var(--line);border-radius:6px;font-family:Consolas,monospace}
+.btns{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}
+.kpi{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+.kpi .k{font-size:12px;color:var(--muted)}
+.kpi .v{font-family:Consolas,monospace;font-size:14px}
+canvas{width:100%;height:auto;display:block;background:#fff;border:1px solid var(--line);border-radius:8px}
+.eq{background:var(--code);border-radius:8px;padding:10px 14px;margin:6px 0 12px;overflow-x:auto;font-size:15px;line-height:1.9}
+.mono{font-family:Consolas,monospace}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{background:var(--code);font-weight:600;width:28%}
+.na{color:var(--muted);font-style:italic}
+.pill{display:inline-block;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600}
+.p-ok{background:#e3f4ea;color:var(--ok)}
+.p-warn{background:#fdf1dc;color:var(--warn)}
+.p-bad{background:#fbe5e3;color:var(--bad)}
+.matrix{display:inline-grid;align-items:center;vertical-align:middle;margin:0 6px;column-gap:10px;row-gap:2px;font-family:Consolas,monospace}
+.matrix .br{font-size:30px;line-height:0.9}
+.matrix .cell{text-align:center;padding:0 4px}
+.readout{font-family:Consolas,monospace;font-size:13px;min-height:22px;margin-top:6px;color:var(--ink)}
+.note{font-size:12.5px;color:var(--muted);margin-top:6px}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>MDPG341 · System 3 Sandbox: Armature-Controlled DC Motor with Gear Train and Load</h1>
+  <p>Input: armature voltage e<sub>a</sub>(t). Outputs: load angle θ<sub>L</sub>(t) and load speed ω<sub>L</sub> = dθ<sub>L</sub>/dt. Every plot and value updates from the same model.</p>
+</header>
+
+<div class="layout">
+
+<!-- ============ 3. PHYSICAL PARAMETERS (sidebar) ============ -->
+<aside class="card sidebar" id="sidebar">
+  <h2>3. Physical parameters</h2>
+  <div id="paramList"></div>
+  <div class="grid2" id="derived" style="margin:8px 0 12px"></div>
+  <button id="resetParams" class="alt">Reset parameters</button>
+  <p class="note">Sliders use a logarithmic scale for inertias and damping. Number boxes accept exact values; entries outside the range are clamped.</p>
+</aside>
+
+<main>
+
+  <!-- ============ 1. SYSTEM OVERVIEW ============ -->
+  <section class="card">
+    <h2>1. System overview</h2>
+    <p>A DC motor with a fixed field drives an inertial load J<sub>L</sub> with viscous friction D<sub>L</sub> through a gear pair (N<sub>1</sub> on the motor shaft, N<sub>2</sub> on the load shaft).</p>
+    <table>
+      <tr><th>Input</th><td>Armature voltage e<sub>a</sub>(t) [V], unit step of amplitude set in the parameter panel</td></tr>
+      <tr><th>Outputs</th><td>Load angle θ<sub>L</sub>(t) [rad] and load speed ω<sub>L</sub> = dθ<sub>L</sub>/dt [rad/s]</td></tr>
+      <tr><th>Assumptions</th><td>Armature inductance neglected. Fixed field, so the model is linear. Ideal gears (no backlash, slip, gear inertia or losses), with θ<sub>L</sub> = (N<sub>1</sub>/N<sub>2</sub>)θ<sub>m</sub>. Motor inertia and damping are referred to the load shaft by (N<sub>2</sub>/N<sub>1</sub>)².</td></tr>
+    </table>
+  </section>
+
+  <!-- ============ 2. ANIMATED PHYSICAL MODEL ============ -->
+  <section class="card">
+    <h2>2. Animated physical model</h2>
+    <canvas id="anim" width="900" height="300"></canvas>
+    <div class="btns">
+      <button data-action="run">▶ Run</button>
+      <button data-action="pause" class="alt">❚❚ Pause</button>
+      <button data-action="restart" class="alt">⟲ Restart</button>
+      <button data-action="reset" class="alt">Reset simulation</button>
+      <label class="mono" style="font-size:13px">Speed
+        <select id="speedSel">
+          <option value="0.25">0.25×</option>
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="2">2×</option>
+        </select>
+      </label>
+      <span class="mono" style="font-size:13px">t = <b id="liveT">0.000 s</b></span>
+    </div>
+    <div class="grid4">
+      <div class="kpi"><div class="k">θ<sub>L</sub> load angle</div><div class="v" id="liveTL">—</div></div>
+      <div class="kpi"><div class="k">ω<sub>L</sub> load speed</div><div class="v" id="liveWL">—</div></div>
+      <div class="kpi"><div class="k">θ<sub>m</sub> motor angle</div><div class="v" id="liveTM">—</div></div>
+      <div class="kpi"><div class="k">ω<sub>m</sub> motor speed</div><div class="v" id="liveWM">—</div></div>
+      <div class="kpi"><div class="k">e<sub>b</sub> back-emf</div><div class="v" id="liveEB">—</div></div>
+      <div class="kpi"><div class="k">i<sub>a</sub> armature current</div><div class="v" id="liveIA">—</div></div>
+      <div class="kpi"><div class="k">T<sub>m</sub> motor torque</div><div class="v" id="liveTQ">—</div></div>
+      <div class="kpi"><div class="k">Torque check T<sub>m</sub> − D<sub>eq</sub>ω<sub>L</sub></div><div class="v" id="liveBal">—</div></div>
+    </div>
+    <p class="note">Gear sizes are proportional to tooth count. In a real external mesh the load gear turns opposite to the motor gear, so the drawing shows that. The angle values follow the model convention of Eq. (3.4), θ<sub>L</sub> = (N<sub>1</sub>/N<sub>2</sub>)θ<sub>m</sub>, which is the same sign. The torque check should approach zero as ω<sub>L</sub> settles, because the steady state requires T<sub>m</sub> = D<sub>eq</sub>ω<sub>L</sub>.</p>
+  </section>
+
+  <!-- ============ 4. MATHEMATICAL MODEL ============ -->
+  <section class="card">
+    <h2>4. Mathematical model</h2>
+    <div id="mathModel"></div>
+  </section>
+
+  <!-- ============ 5. UNIT-STEP RESPONSE ============ -->
+  <section class="card">
+    <h2>5. Unit-step response</h2>
+    <div class="controls-inline">
+      <label>Output
+        <select id="outSel">
+          <option value="omega" selected>Load speed ω<sub>L</sub> = dθ<sub>L</sub>/dt</option>
+          <option value="theta">Load angle θ<sub>L</sub></option>
+        </select>
+      </label>
+      <label>Time range (s)
+        <input type="number" id="tmaxIn" min="0.5" max="60" step="0.5" value="5">
+      </label>
+      <button class="alt" id="zoomIn">Zoom in (time)</button>
+      <button class="alt" id="zoomOut">Zoom out (time)</button>
+    </div>
+    <div class="btns">
+      <button data-action="run">▶ Run simulation</button>
+      <button data-action="pause" class="alt">❚❚ Pause</button>
+      <button data-action="restart" class="alt">⟲ Restart</button>
+      <button data-action="reset" class="alt">Reset</button>
+    </div>
+    <p class="note" style="margin:0 0 4px">Input reference e<sub>a</sub>(t):</p>
+    <canvas id="stepIn" width="900" height="130"></canvas>
+    <p class="note" style="margin:10px 0 4px">Output (solid: state-space simulation, dashed: transfer-function closed form):</p>
+    <canvas id="stepOut" width="900" height="300"></canvas>
+    <div id="stepRead" class="readout">Move the mouse over the output plot to inspect values.</div>
+    <div id="stepCheck" class="note"></div>
+  </section>
+
+  <!-- ============ 6. TRANSIENT AND STEADY-STATE ============ -->
+  <section class="card">
+    <h2>6. Transient and steady-state characteristics</h2>
+    <table id="charTable"></table>
+  </section>
+
+  <!-- ============ 7. POLES AND ZEROS ============ -->
+  <section class="card">
+    <h2>7. Poles and zeros</h2>
+    <canvas id="pz" width="900" height="240"></canvas>
+    <div id="pzText" style="margin-top:10px"></div>
+  </section>
+
+  <!-- ============ 8. BODE PLOTS ============ -->
+  <section class="card">
+    <h2>8. Bode magnitude and phase plots</h2>
+    <div class="controls-inline">
+      <label>Transfer function
+        <select id="bodeSel">
+          <option value="theta" selected>G(s) = Θ<sub>L</sub>(s)/E<sub>a</sub>(s)</option>
+          <option value="omega">Ω<sub>L</sub>(s)/E<sub>a</sub>(s)</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="asymChk"> Show asymptotic approximation</label>
+      <button class="alt" id="bZoomIn">Zoom in (frequency)</button>
+      <button class="alt" id="bZoomOut">Zoom out (frequency)</button>
+      <button class="alt" id="bAuto">Auto range</button>
+    </div>
+    <canvas id="bodeMag" width="900" height="260"></canvas>
+    <div id="bodeMagRead" class="readout"></div>
+    <canvas id="bodePh" width="900" height="260" style="margin-top:10px"></canvas>
+    <div id="bodePhRead" class="readout"></div>
+    <div class="controls-inline" style="margin-top:8px">
+      <label style="flex:1;min-width:260px">Inspect frequency
+        <input type="range" id="inspect" min="0" max="1000" value="500" style="flex:1">
+      </label>
+      <span class="mono" id="inspectOut"></span>
+    </div>
+    <div id="margins" class="eq"></div>
+  </section>
+
+</main>
+</div>
+
+<script>
+/*CORE_START*/
+/* ================================================================
+   CORE MODEL (pure functions, no DOM)
+   Θ_L(s)/E_a(s) = K_T / [ s (A2 s + A1) ],  A2 = Ra·Jeq,  A1 = Ra·Deq + KT·Kb·N2/N1
+   Ω_L(s)/E_a(s) = K_T / (A2 s + A1) = Kv/(τ s + 1),  Kv = KT/A1,  τ = A2/A1
+   ================================================================ */
+const DEFAULTS = {Ra:2, KT:0.05, Kb:0.05, Jm:5e-5, Da:1e-5, JL:0.01, DL:0.02, N1:20, N2:60, Vin:1};
+
+function derive(p){
+  const r   = p.N2/p.N1;
+  const Jeq = p.JL*(p.N1/p.N2) + p.Jm*(p.N2/p.N1);
+  const Deq = p.DL*(p.N1/p.N2) + p.Da*(p.N2/p.N1);
+  const A2  = p.Ra*Jeq;
+  const A1  = p.Ra*Deq + p.KT*p.Kb*r;
+  return {r, Jeq, Deq, A2, A1, pole: A1/A2, Kv: p.KT/A1, tau: A2/A1,
+          a22: -A1/A2, b2: p.KT/A2};
+}
+
+/* transfer-function coefficients, highest power first */
+function tfPolys(d, p, kind){
+  return kind === 'theta' ? {num:[p.KT], den:[d.A2, d.A1, 0]}
+                          : {num:[p.KT], den:[d.A2, d.A1]};
+}
+
+/* roots of a polynomial given highest power first (degree ≤ 2) */
+function polyRoots(c){
+  while (c.length > 1 && c[0] === 0) c = c.slice(1);
+  if (c.length <= 1) return [];
+  if (c.length === 2) return [{re: -c[1]/c[0], im: 0}];
+  const a = c[0], b = c[1], cc = c[2];
+  const disc = b*b - 4*a*cc;
+  if (disc >= 0){
+    const sq = Math.sqrt(disc);
+    return [{re:(-b+sq)/(2*a), im:0}, {re:(-b-sq)/(2*a), im:0}];
+  }
+  const re = -b/(2*a), im = Math.sqrt(-disc)/(2*a);
+  return [{re, im}, {re, im:-im}];
+}
+
+function stabilityOf(poles){
+  const eps = 1e-9;
+  if (poles.some(q => q.re > eps)) return {text:'Unstable: pole in the right half-plane', cls:'p-bad'};
+  if (poles.some(q => Math.abs(q.re) <= eps))
+    return {text:'Marginally stable: pole on the imaginary axis. Not BIBO stable', cls:'p-warn'};
+  return {text:'Asymptotically (BIBO) stable: all poles in the left half-plane', cls:'p-ok'};
+}
+
+/* RK4 integration of the state-space model dx/dt = A x + B u with u = Vin (step at t = 0) */
+function simulate(p, tmax){
+  const d  = derive(p);
+  const dt = Math.max(Math.min(1e-3, d.tau/50), tmax/200000);
+  const n  = Math.max(2, Math.ceil(tmax/dt));
+  const h  = tmax/n;
+  const t  = new Float64Array(n+1), th = new Float64Array(n+1), om = new Float64Array(n+1);
+  let x1 = 0, x2 = 0;
+  const acc = y => d.a22*y + d.b2*p.Vin;     // dx2/dt
+  for (let i = 0; i <= n; i++){
+    t[i] = i*h; th[i] = x1; om[i] = x2;
+    if (i === n) break;
+    const k1a = x2,                k1b = acc(x2);
+    const k2a = x2 + 0.5*h*k1b,    k2b = acc(x2 + 0.5*h*k1b);
+    const k3a = x2 + 0.5*h*k2b,    k3b = acc(x2 + 0.5*h*k2b);
+    const k4a = x2 + h*k3b,        k4b = acc(x2 + h*k3b);
+    x1 += h/6*(k1a + 2*k2a + 2*k3a + k4a);
+    x2 += h/6*(k1b + 2*k2b + 2*k3b + k4b);
+  }
+  return {t, th, om, h, d};
+}
+
+/* closed-form response of the transfer functions to a step of amplitude V */
+function analytic(d, V, t){
+  const e = Math.exp(-t/d.tau);
+  return {om: V*d.Kv*(1-e), th: V*d.Kv*(t - d.tau*(1-e))};
+}
+
+/* numerical transient metrics from a simulated first-order-type response */
+function numericMetrics(sim, V, y){
+  const t = sim.t, n = y.length, yss = V*sim.d.Kv;
+  const cross = lvl => {
+    for (let i = 1; i < n; i++){
+      if (y[i] >= lvl){
+        const f = (lvl - y[i-1])/(y[i] - y[i-1]);
+        return t[i-1] + f*(t[i] - t[i-1]);
+      }
+    }
+    return NaN;
+  };
+  let last = -1, peak = -Infinity;
+  for (let i = 0; i < n; i++){
+    if (Math.abs(y[i] - yss) > 0.02*yss) last = i;
+    if (y[i] > peak) peak = y[i];
+  }
+  return {
+    tr: cross(0.9*yss) - cross(0.1*yss),
+    ts: last < 0 ? 0 : (last >= n-1 ? NaN : t[last+1]),
+    peak,
+    os: Math.max(0, (peak - yss)/yss*100)
+  };
+}
+
+/* frequency response from polynomial coefficients, evaluated at s = jω */
+function evalPoly(c, w){
+  let re = 0, im = 0;
+  for (const k of c){
+    const nre = -im*w + k, nim = re*w;   // (re + j im)(j w) + k
+    re = nre; im = nim;
+  }
+  return {re, im};
+}
+function cdiv(a, b){
+  const den = b.re*b.re + b.im*b.im;
+  return {re:(a.re*b.re + a.im*b.im)/den, im:(a.im*b.re - a.re*b.im)/den};
+}
+function freqResp(num, den, ws){
+  const mag = [], ph = [];
+  let prev = null, off = 0;
+  for (const w of ws){
+    const G = cdiv(evalPoly(num, w), evalPoly(den, w));
+    mag.push(20*Math.log10(Math.hypot(G.re, G.im)));
+    let phd = Math.atan2(G.im, G.re)*180/Math.PI;
+    if (prev !== null){
+      while (phd + off - prev > 180)  off -= 360;
+      while (phd + off - prev < -180) off += 360;
+    }
+    const out = phd + off;
+    prev = out;
+    ph.push(out);
+  }
+  return {mag, ph};
+}
+
+/* straight-line Bode asymptotes of K_v / [ (jω)^lo (1 + jω/p) ] */
+function asymptotes(d, kind, ws){
+  const p = d.pole, lo = kind === 'theta' ? 1 : 0;
+  const mag = [], ph = [];
+  for (const w of ws){
+    mag.push(20*Math.log10(d.Kv) - lo*20*Math.log10(w) - (w > p ? 20*Math.log10(w/p) : 0));
+    const lag = w <= 0.1*p ? 0 : (w >= 10*p ? -90 : -90*Math.log10(w/(0.1*p))/2);
+    ph.push(-90*lo + lag);
+  }
+  return {mag, ph};
+}
+
+/* gain / phase margins from sampled Bode data */
+function margins(ws, mag, ph){
+  let wc = NaN, pm = NaN, wp = NaN, gm = Infinity;
+  for (let i = 0; i < ws.length-1; i++){
+    if ((mag[i] >= 0) !== (mag[i+1] >= 0)){
+      const f = mag[i]/(mag[i] - mag[i+1]);
+      wc = Math.pow(10, Math.log10(ws[i]) + f*(Math.log10(ws[i+1]) - Math.log10(ws[i])));
+      pm = 180 + (ph[i] + f*(ph[i+1] - ph[i]));
+      break;
+    }
+  }
+  for (let i = 0; i < ws.length-1; i++){
+    const a = ph[i] + 180, b = ph[i+1] + 180;
+    if ((a >= 0) !== (b >= 0)){
+      const f = a/(a - b);
+      wp = Math.pow(10, Math.log10(ws[i]) + f*(Math.log10(ws[i+1]) - Math.log10(ws[i])));
+      const mg = mag[i] + f*(mag[i+1] - mag[i]);
+      gm = -mg;
+      break;
+    }
+  }
+  return {wc, pm, wp, gm};
+}
+/*CORE_END*/
+
+/* ================================================================
+   UI
+   ================================================================ */
+const $ = id => document.getElementById(id);
+const PARAMS = [
+  {key:'Ra',  name:'Armature resistance R_a',    unit:'Ω',         min:0.5,  max:10,   log:false},
+  {key:'KT',  name:'Torque constant K_T',        unit:'N·m/A',     min:0.01, max:0.2,  log:false},
+  {key:'Kb',  name:'Back-emf constant K_b',      unit:'V·s/rad',   min:0.01, max:0.2,  log:false},
+  {key:'Jm',  name:'Motor inertia J_m',          unit:'kg·m²',     min:1e-6, max:1e-3, log:true},
+  {key:'Da',  name:'Motor viscous damping D_a',  unit:'N·m·s/rad', min:1e-6, max:1e-3, log:true},
+  {key:'JL',  name:'Load inertia J_L',           unit:'kg·m²',     min:1e-3, max:0.1,  log:true},
+  {key:'DL',  name:'Load viscous damping D_L',   unit:'N·m·s/rad', min:1e-3, max:0.1,  log:true},
+  {key:'N1',  name:'Motor gear teeth N_1',       unit:'teeth',     min:5,    max:100,  log:false},
+  {key:'N2',  name:'Load gear teeth N_2',        unit:'teeth',     min:5,    max:100,  log:false},
+  {key:'Vin', name:'Input step amplitude e_a',   unit:'V',         min:0.5,  max:24,   log:false}
+];
+
+let P = {...DEFAULTS};
+let TMAX = 5;
+let S = null;
+let simT = 0, running = false, lastTs = null, speed = 1;
+let outSel = 'omega', bodeSel = 'theta', bodeRange = null, showAsym = false, inspectPos = 0.5;
+
+/* ---------- formatting ---------- */
+function fmt(x, d = 4){
+  if (x === null || x === undefined || Number.isNaN(x)) return 'N/A';
+  if (!Number.isFinite(x)) return '∞';
+  if (x === 0) return '0';
+  const a = Math.abs(x);
+  if (a >= 1e-3 && a < 1e4) return String(Number(x.toPrecision(d)));
+  const e = Math.floor(Math.log10(a));
+  const m = Number((x/Math.pow(10, e)).toPrecision(d));
+  return `${m}×10<sup>${e}</sup>`;
+}
+function plain(x, d = 3){
+  if (!Number.isFinite(x)) return '∞';
+  if (x === 0) return '0';
+  const a = Math.abs(x);
+  if (a >= 1e-3 && a < 1e4) return String(Number(x.toPrecision(d)));
+  return x.toExponential(d-1);
+}
+function pill(text, cls){ return `<span class="pill ${cls}">${text}</span>`; }
+function matrixHTML(rows){
+  const n = rows.length, m = rows[0].length;
+  const left  = n === 1 ? ['['] : rows.map((_, i) => i === 0 ? '⎡' : (i === n-1 ? '⎣' : '⎢'));
+  const right = n === 1 ? [']'] : rows.map((_, i) => i === 0 ? '⎤' : (i === n-1 ? '⎦' : '⎥'));
+  let cells = '';
+  rows.forEach((row, i) => {
+    cells += `<span class="br">${left[i]}</span>`;
+    row.forEach(c => cells += `<span class="cell">${c}</span>`);
+    cells += `<span class="br">${right[i]}</span>`;
+  });
+  return `<span class="matrix" style="grid-template-columns:auto repeat(${m},auto) auto">${cells}</span>`;
+}
+
+/* ---------- ticks and generic plot ---------- */
+function niceStep(r){
+  if (!(r > 0)) return 1;
+  const e = Math.pow(10, Math.floor(Math.log10(r)));
+  const f = r/e;
+  return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10)*e;
+}
+function linTicks(a, b, n){
+  const step = niceStep((b-a)/n), out = [];
+  for (let v = Math.ceil(a/step - 1e-9)*step; v <= b + 1e-9; v += step) out.push(+v.toPrecision(12));
+  return out;
+}
+function logTicks(a, b){
+  const out = [];
+  for (let k = Math.floor(Math.log10(a)); k <= Math.ceil(Math.log10(b)); k++){
+    const v = Math.pow(10, k);
+    if (v >= a*0.999 && v <= b*1.001) out.push(v);
+  }
+  return out;
+}
+function numLabel(v){
+  if (v === 0) return '0';
+  const a = Math.abs(v);
+  if (a >= 1e4 || a < 1e-2) return v.toExponential(0);
+  return String(+v.toPrecision(3));
+}
+
+function drawPlot(cv, cfg){
+  const g = cv.getContext('2d', {willReadFrequently: true}), W = cv.width, H = cv.height;
+  const L = 70, R = 20, T = 16, B = 44, pw = W-L-R, ph = H-T-B;
+  const tx = cfg.xLog ? v => Math.log10(v) : v => v;
+  const X0 = tx(cfg.x0), X1 = tx(cfg.x1), Y0 = cfg.y0, Y1 = cfg.y1;
+  const px = x => L + (tx(x)-X0)/(X1-X0)*pw;
+  const py = y => T + (Y1-y)/(Y1-Y0)*ph;
+  const ix = sx => { const v = X0 + (sx-L)/pw*(X1-X0); return cfg.xLog ? Math.pow(10, v) : v; };
+
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  g.font = '12px "Segoe UI", Arial'; g.lineWidth = 1;
+  const xt = cfg.xLog ? logTicks(cfg.x0, cfg.x1) : linTicks(cfg.x0, cfg.x1, 7);
+  const yt = linTicks(Y0, Y1, 6);
+  g.strokeStyle = '#e6eaf0'; g.fillStyle = '#4b5566';
+  for (const v of yt){
+    const y = py(v);
+    g.beginPath(); g.moveTo(L, y); g.lineTo(L+pw, y); g.stroke();
+    g.textAlign = 'right'; g.fillText(numLabel(v), L-6, y+4);
+  }
+  for (const v of xt){
+    const x = px(v);
+    g.beginPath(); g.moveTo(x, T); g.lineTo(x, T+ph); g.stroke();
+    g.textAlign = 'center'; g.fillText(numLabel(v), x, T+ph+16);
+  }
+  if (Y0 < 0 && Y1 > 0){
+    g.strokeStyle = '#9aa4b5';
+    g.beginPath(); g.moveTo(L, py(0)); g.lineTo(L+pw, py(0)); g.stroke();
+  }
+  g.strokeStyle = '#8a94a6'; g.strokeRect(L, T, pw, ph);
+  g.fillStyle = '#1b2331'; g.textAlign = 'center';
+  g.fillText(cfg.xLabel, L+pw/2, H-8);
+  g.save(); g.translate(16, T+ph/2); g.rotate(-Math.PI/2); g.fillText(cfg.yLabel, 0, 0); g.restore();
+
+  g.save(); g.beginPath(); g.rect(L, T, pw, ph); g.clip();
+  for (const s of cfg.series){
+    if (!s.x.length) continue;
+    g.beginPath(); g.strokeStyle = s.color; g.lineWidth = s.width || 2; g.setLineDash(s.dash || []);
+    const stride = Math.max(1, Math.floor(s.x.length/1500));
+    let first = true;
+    for (let i = 0; i < s.x.length; i += stride){
+      const X = px(s.x[i]), Y = py(s.y[i]);
+      if (first){ g.moveTo(X, Y); first = false; } else g.lineTo(X, Y);
+    }
+    g.stroke();
+  }
+  g.setLineDash([]);
+  for (const m of cfg.markers || []){
+    const X = px(m.x), Y = py(m.y);
+    g.strokeStyle = m.color; g.fillStyle = m.color; g.lineWidth = 2;
+    if (m.shape === 'x'){
+      g.beginPath(); g.moveTo(X-6, Y-6); g.lineTo(X+6, Y+6); g.moveTo(X+6, Y-6); g.lineTo(X-6, Y+6); g.stroke();
+    } else {
+      g.beginPath(); g.arc(X, Y, 5, 0, 2*Math.PI); g.stroke();
+    }
+  }
+  g.restore();
+
+  cv._map = {px, ix, L, T, pw, ph};
+  cv._cfg = cfg;
+  cv._snap = g.getImageData(0, 0, W, H);
+}
+
+/* hover: crosshair plus readout based on sample index of series[0] */
+function attachHover(cv, readEl){
+  cv.addEventListener('mousemove', e => {
+    const cfg = cv._cfg;
+    if (!cfg || !cv._snap || !cfg.readout) return;
+    const rect = cv.getBoundingClientRect();
+    const sx = (e.clientX - rect.left)*cv.width/rect.width;
+    const m = cv._map, xs = cfg.series[0].x;
+    const xv = m.ix(sx);
+    let lo = 0, hi = xs.length-1;
+    while (hi - lo > 1){ const mid = (lo+hi) >> 1; if (xs[mid] < xv) lo = mid; else hi = mid; }
+    const idx = (xv - xs[lo] <= xs[hi] - xv) ? lo : hi;
+    const g = cv.getContext('2d');
+    g.putImageData(cv._snap, 0, 0);
+    const X = m.px(xs[idx]);
+    g.strokeStyle = '#7b8496'; g.setLineDash([3,3]); g.lineWidth = 1;
+    g.beginPath(); g.moveTo(X, m.T); g.lineTo(X, m.T+m.ph); g.stroke(); g.setLineDash([]);
+    readEl.textContent = cfg.readout(idx).join('   ');
+  });
+  cv.addEventListener('mouseleave', () => {
+    if (cv._snap) cv.getContext('2d').putImageData(cv._snap, 0, 0);
+  });
+}
+
+/* ---------- parameter panel ---------- */
+function valToSlider(sp, v){
+  return sp.log ? 1000*Math.log(v/sp.min)/Math.log(sp.max/sp.min) : 1000*(v-sp.min)/(sp.max-sp.min);
+}
+function sliderToVal(sp, s){
+  let v = sp.log ? sp.min*Math.pow(sp.max/sp.min, s/1000) : sp.min + (sp.max-sp.min)*s/1000;
+  if (sp.key === 'N1' || sp.key === 'N2') v = Math.round(v);
+  return v;
+}
+function buildParamUI(){
+  const host = $('paramList');
+  for (const sp of PARAMS){
+    const div = document.createElement('div');
+    div.className = 'prow';
+    div.innerHTML = `
+      <div class="plabel"><span>${sp.name}</span><span class="unit">${sp.unit}</span></div>
+      <div class="pctl">
+        <input type="range" min="0" max="1000" step="1" id="r_${sp.key}">
+        <input type="number" id="n_${sp.key}" step="any">
+      </div>
+      <div class="range-note">range ${sp.min} to ${sp.max}${sp.log ? ' (log scale)' : ''}</div>`;
+    host.appendChild(div);
+    $('r_'+sp.key).addEventListener('input', e => setParam(sp.key, sliderToVal(sp, +e.target.value)));
+    $('n_'+sp.key).addEventListener('change', e => {
+      let v = parseFloat(e.target.value);
+      if (!Number.isFinite(v)) return;
+      v = Math.min(sp.max, Math.max(sp.min, v));
+      if (sp.key === 'N1' || sp.key === 'N2') v = Math.round(v);
+      setParam(sp.key, v);
+    });
+  }
+}
+function syncControls(){
+  for (const sp of PARAMS){
+    $('r_'+sp.key).value = Math.round(valToSlider(sp, P[sp.key]));
+    $('n_'+sp.key).value = String(Number(P[sp.key].toPrecision(6)));
+  }
+}
+function setParam(k, v){
+  P[k] = v;
+  syncControls();
+  renderAll();
+}
+
+/* ---------- simulation state ---------- */
+function sampleAt(arr, t){
+  const x = Math.min(Math.max(t/S.h, 0), arr.length-1);
+  const i = Math.floor(x), f = x - i;
+  return (i >= arr.length-1) ? arr[arr.length-1] : arr[i]*(1-f) + arr[i+1]*f;
+}
+function signals(t){
+  const d = S.d;
+  const thL = sampleAt(S.th, t), omL = sampleAt(S.om, t);
+  const thM = d.r*thL, omM = d.r*omL;
+  const eb = P.Kb*omM;
+  const ia = (P.Vin - eb)/P.Ra;
+  const Tm = P.KT*ia;
+  return {thL, omL, thM, omM, eb, ia, Tm, ea: P.Vin};
+}
+
+/* ---------- section renderers ---------- */
+function renderDerived(){
+  const d = S.d;
+  $('derived').innerHTML = `
+    <div class="kpi"><div class="k">N₂/N₁</div><div class="v">${fmt(d.r)}</div></div>
+    <div class="kpi"><div class="k">J_eq (kg·m²)</div><div class="v">${fmt(d.Jeq)}</div></div>
+    <div class="kpi"><div class="k">D_eq (N·m·s/rad)</div><div class="v">${fmt(d.Deq)}</div></div>
+    <div class="kpi"><div class="k">K_v = K_T/A₁ (rad/s·V)</div><div class="v">${fmt(d.Kv)}</div></div>
+    <div class="kpi"><div class="k">τ = A₂/A₁ (s)</div><div class="v">${fmt(d.tau)}</div></div>
+    <div class="kpi"><div class="k">Pole p = A₁/A₂ (rad/s)</div><div class="v">${fmt(d.pole)}</div></div>`;
+}
+
+function renderMath(){
+  const d = S.d;
+  $('mathModel').innerHTML = `
+    <p><b>Governing equations</b></p>
+    <div class="eq">
+      e<sub>a</sub>(t) = R<sub>a</sub> i<sub>a</sub>(t) + e<sub>b</sub>(t)<br>
+      e<sub>b</sub>(t) = K<sub>b</sub> (N<sub>2</sub>/N<sub>1</sub>) dθ<sub>L</sub>/dt<br>
+      T<sub>m</sub>(t) = K<sub>T</sub> i<sub>a</sub>(t)<br>
+      T<sub>m</sub>(t) = J<sub>eq</sub> d²θ<sub>L</sub>/dt² + D<sub>eq</sub> dθ<sub>L</sub>/dt
+    </div>
+    <p><b>Equivalent parameters (current values)</b></p>
+    <div class="eq">
+      N<sub>2</sub>/N<sub>1</sub> = ${fmt(d.r)}<br>
+      J<sub>eq</sub> = J<sub>L</sub>(N<sub>1</sub>/N<sub>2</sub>) + J<sub>m</sub>(N<sub>2</sub>/N<sub>1</sub>) = ${fmt(d.Jeq)} kg·m²<br>
+      D<sub>eq</sub> = D<sub>L</sub>(N<sub>1</sub>/N<sub>2</sub>) + D<sub>a</sub>(N<sub>2</sub>/N<sub>1</sub>) = ${fmt(d.Deq)} N·m·s/rad<br>
+      A<sub>2</sub> = R<sub>a</sub> J<sub>eq</sub> = ${fmt(d.A2)} &nbsp;&nbsp; A<sub>1</sub> = R<sub>a</sub> D<sub>eq</sub> + K<sub>T</sub> K<sub>b</sub> N<sub>2</sub>/N<sub>1</sub> = ${fmt(d.A1)}
+    </div>
+    <p><b>Transfer functions</b></p>
+    <div class="eq">
+      G(s) = Θ<sub>L</sub>(s)/E<sub>a</sub>(s) = K<sub>T</sub> / [ s (A<sub>2</sub>s + A<sub>1</sub>) ] = ${fmt(P.KT)} / [ s (${fmt(d.A2)} s + ${fmt(d.A1)}) ]<br>
+      &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;= K<sub>v</sub> / [ s (τ s + 1) ],&nbsp; K<sub>v</sub> = ${fmt(d.Kv)} rad/(s·V),&nbsp; τ = ${fmt(d.tau)} s<br>
+      Ω<sub>L</sub>(s)/E<sub>a</sub>(s) = K<sub>v</sub> / (τ s + 1)<br>
+      T(s), closed loop: no separate feedback loop exists. The back-emf path is inside the plant, so T(s) = G(s).
+    </div>
+    <p><b>State-space model</b> with x = [θ<sub>L</sub>, ω<sub>L</sub>]ᵀ, u = e<sub>a</sub>, y = θ<sub>L</sub></p>
+    <div class="eq">
+      dx/dt = A x + B u &nbsp;&nbsp; y = C x + D u<br><br>
+      A = ${matrixHTML([['0','1'], ['0', fmt(d.a22)]])} &nbsp;
+      B = ${matrixHTML([['0'], [fmt(d.b2)]])} &nbsp;
+      C = ${matrixHTML([['1','0']])} &nbsp;
+      D = ${matrixHTML([['0']])}
+    </div>
+    <p class="note">Check: C(sI − A)⁻¹B = b₂ / [ s (s − a₂₂) ] = G(s). Section 5 compares the RK4 state-space simulation with the closed form of this transfer function.</p>`;
+}
+
+function renderCharacteristics(){
+  const d = S.d, V = P.Vin, tau = d.tau, yss = V*d.Kv;
+  const row = (label, val, note) => `<tr><th>${label}</th><td class="mono">${val}</td><td>${note}</td></tr>`;
+  const na = txt => `<span class="na">${txt}</span>`;
+  let rows = '';
+  if (outSel === 'omega'){
+    const nm = numericMetrics(S, V, S.om);
+    const check = (x, u) => Number.isFinite(x) ? `${fmt(x,4)} ${u}` : 'extend the time range';
+    rows += row('Steady-state value ω_ss', `${fmt(yss)} rad/s`,
+      'V·K_v, obtained from the final value of the closed form');
+    rows += row('Rise time T_r (10 % to 90 %)', `${fmt(tau*Math.log(9))} s`,
+      `Analytic τ·ln 9. Numerical from simulation: ${check(nm.tr, 's')}`);
+    rows += row('Settling time T_s (2 %)', `${fmt(tau*Math.log(50))} s`,
+      `Analytic τ·ln 50. Numerical from simulation: ${check(nm.ts, 's')}`);
+    rows += row('Peak time T_p', na('N/A'),
+      'The response is monotonic, so there is no peak before steady state');
+    rows += row('Maximum overshoot %OS', '0 %',
+      `Numerical from simulation: ${fmt(nm.os,3)} %`);
+    rows += row('Peak value', `${fmt(yss)} rad/s`,
+      'Approached asymptotically from below, so the peak equals the steady-state value');
+    rows += row('Steady-state error', na('N/A'),
+      'No unity feedback is defined in this model, so e_ss = r − y cannot be formed');
+    rows += row('Damping ratio ζ', na('N/A'),
+      'First-order response (one real pole), so there is no oscillatory mode');
+    rows += row('Natural frequency ω_n', na('N/A'),
+      `Not defined for a first-order system. The corner frequency is p = ${fmt(d.pole)} rad/s`);
+    rows += row('Time constant τ', `${fmt(tau)} s`, 'τ = A₂/A₁ = R_a J_eq / (R_a D_eq + K_T K_b N₂/N₁)');
+    rows += row('Stability', pill(stabilityOf(polyRoots(tfPolys(d,P,'omega').den)).text, stabilityOf(polyRoots(tfPolys(d,P,'omega').den)).cls), 'Pole at s = −p, for the speed output');
+  } else {
+    const ramp = V*d.Kv;
+    rows += row('Behaviour', 'Ramp, no steady state',
+      'θ_L(t) = V·K_v·[t − τ(1 − e^(−t/τ))]. The angle keeps growing');
+    rows += row('Long-term slope', `${fmt(ramp)} rad/s`, 'Equal to the speed steady state ω_ss');
+    rows += row('Steady-state value', na('∞ (unbounded)'), 'Cannot be defined for a pole at the origin');
+    rows += row('Rise time, settling time, overshoot', na('N/A'),
+      'Not defined because the angle has no final value. Use the speed output (dropdown in section 5) for these metrics');
+    rows += row('Damping ratio ζ, natural frequency ω_n', na('N/A'),
+      'Not oscillatory. The pole at s = 0 is an integrator');
+    const st = stabilityOf(polyRoots(tfPolys(d,P,'theta').den));
+    rows += row('Stability', pill(st.text, st.cls), 'Bounded input (1 V) gives an unbounded output (ramp)');
+  }
+  rows += row('Poles of G(s)', `0, ${fmt(-d.pole)}`, 'Computed from the denominator s(A₂s + A₁)');
+  rows += row('Zeros of G(s)', na('none'), 'Numerator is the constant K_T');
+  $('charTable').innerHTML = `<tr><th>Quantity</th><th style="width:22%">Value</th><th>Notes</th></tr>` + rows;
+}
+
+function renderPZ(){
+  const d = S.d;
+  const pT = polyRoots(tfPolys(d,P,'theta').den);
+  const pW = polyRoots(tfPolys(d,P,'omega').den);
+  const zs = polyRoots(tfPolys(d,P,'theta').num);
+  const x0 = -1.4*Math.max(d.pole, 1), x1 = 0.6;
+  const markers = [
+    ...pT.map(q => ({x:q.re, y:q.im, shape:'x', color:'#b3261e'})),
+    ...pW.map(q => ({x:q.re, y:q.im, shape:'o', color:'#0b5c8f'})),
+    ...zs.map(q => ({x:q.re, y:q.im, shape:'o', color:'#1d7447'}))
+  ];
+  drawPlot($('pz'), {x0, x1, y0:-1, y1:1, xLabel:'Re(s)  [rad/s]', yLabel:'Im(s)', series:[], markers});
+  const fmtP = q => q.im === 0 ? fmt(q.re) : `${fmt(q.re)} ± j${fmt(Math.abs(q.im))}`;
+  $('pzText').innerHTML = `
+    <div class="eq">
+      Poles of G(s) = Θ<sub>L</sub>/E<sub>a</sub>:&nbsp; ${pT.map(fmtP).join(', ')} &nbsp;(red ×)<br>
+      Poles of Ω<sub>L</sub>/E<sub>a</sub>:&nbsp; ${pW.map(fmtP).join(', ')} &nbsp;(blue ○)<br>
+      Zeros: ${zs.length ? zs.map(fmtP).join(', ') : 'none'}
+    </div>
+    <p class="note">The pole at s = 0 makes the angle marginally stable (not BIBO stable). The speed output has only the pole at −p, so it is asymptotically stable.</p>`;
+}
+
+function bodeModel(){
+  const tf = tfPolys(S.d, P, bodeSel);
+  const r = bodeRange || [S.d.pole/100, S.d.pole*100];
+  const lo = Math.log10(r[0]), hi = Math.log10(r[1]), N = 500;
+  const ws = [];
+  for (let i = 0; i < N; i++) ws.push(Math.pow(10, lo + (hi-lo)*i/(N-1)));
+  const fr = freqResp(tf.num, tf.den, ws);
+  const asy = asymptotes(S.d, bodeSel, ws);
+  const mg = margins(ws, fr.mag, fr.ph);
+  return {ws, mag: fr.mag, ph: fr.ph, asy, mg, r};
+}
+
+function niceRange(vals, pad, step){
+  let lo = Infinity, hi = -Infinity;
+  for (const v of vals){ if (v < lo) lo = v; if (v > hi) hi = v; }
+  return [Math.floor((lo-pad)/step)*step, Math.ceil((hi+pad)/step)*step];
+}
+
+function renderBode(){
+  const m = bodeModel();
+  const [lo, hi] = m.r;
+  const inspectW = lo*Math.pow(hi/lo, inspectPos);
+  const insp = freqResp(tfPolys(S.d,P,bodeSel).num, tfPolys(S.d,P,bodeSel).den, [inspectW]);
+  const magSeries = [{x:m.ws, y:m.mag, color:'#0b5c8f', width:2.2}];
+  const phSeries  = [{x:m.ws, y:m.ph,  color:'#0b5c8f', width:2.2}];
+  if (showAsym){
+    magSeries.push({x:m.ws, y:m.asy.mag, color:'#b7862b', dash:[6,4], width:1.6});
+    phSeries.push({x:m.ws, y:m.asy.ph, color:'#b7862b', dash:[6,4], width:1.6});
+  }
+  const mRange = niceRange([...m.mag, ...(showAsym ? m.asy.mag : [])], 5, 10);
+  const pRange = niceRange([...m.ph, ...(showAsym ? m.asy.ph : []), -180, 0], 10, 30);
+  const markersM = [{x:inspectW, y:insp.mag[0], color:'#c0392b', shape:'o'}];
+  const markersP = [{x:inspectW, y:insp.ph[0], color:'#c0392b', shape:'o'}];
+  if (Number.isFinite(m.mg.wc)){
+    const tfc = tfPolys(S.d, P, bodeSel);
+    const phc = freqResp(tfc.num, tfc.den, [m.mg.wc]).ph[0];
+    markersM.push({x:m.mg.wc, y:0, color:'#1d7447', shape:'x'});
+    markersP.push({x:m.mg.wc, y:phc, color:'#1d7447', shape:'x'});
+  }
+  const tfName = bodeSel === 'theta' ? 'G(s) = Θ_L/E_a' : 'Ω_L/E_a';
+  const cfgM = {x0:lo, x1:hi, xLog:true, y0:mRange[0], y1:mRange[1],
+    xLabel:'Frequency ω (rad/s), log scale', yLabel:'Magnitude (dB)',
+    series:magSeries, markers:markersM,
+    readout: i => [`ω = ${fmt(m.ws[i],3)} rad/s`, `f = ${fmt(m.ws[i]/(2*Math.PI),3)} Hz`, `|${tfName}| = ${fmt(m.mag[i],3)} dB`]};
+  const cfgP = {x0:lo, x1:hi, xLog:true, y0:pRange[0], y1:pRange[1],
+    xLabel:'Frequency ω (rad/s), log scale', yLabel:'Phase (degrees)',
+    series:phSeries, markers:markersP,
+    readout: i => [`ω = ${fmt(m.ws[i],3)} rad/s`, `∠${tfName} = ${fmt(m.ph[i],3)}°`]};
+
+  const cvM = $('bodeMag'), cvP = $('bodePh');
+  drawPlot(cvM, cfgM);
+  drawPlot(cvP, cfgP);
+  $('inspectOut').innerHTML = `ω = ${fmt(inspectW,3)} rad/s &nbsp; |G| = ${fmt(insp.mag[0],3)} dB &nbsp; ∠G = ${fmt(insp.ph[0],3)}°`;
+  renderMargins(m.mg);
+}
+
+function renderMargins(mg){
+  const gmTxt = mg.gm === Infinity
+    ? '∞ (the phase never reaches −180°, so there is no phase crossover)'
+    : `${fmt(mg.gm)} dB at ω = ${fmt(mg.wp)} rad/s`;
+  const pmTxt = Number.isNaN(mg.pm)
+    ? 'N/A (no gain crossover)'
+    : `${fmt(mg.pm)}° at ω_c = ${fmt(mg.wc)} rad/s`;
+  $('margins').innerHTML = `
+    Gain margin: ${gmTxt}<br>
+    Phase margin: ${pmTxt}<br>
+    <span class="note">These margins are for the displayed G(s) alone, because the model has no feedback loop. In Phase 4, define the loop transfer function explicitly before reporting margins.</span>`;
+}
+
+/* ---------- time-domain plots ---------- */
+function drawStep(){
+  const d = S.d, V = P.Vin;
+  const n = S.t.length;
+  const stride = Math.max(1, Math.floor(n/1500));
+  const idxs = [];
+  for (let i = 0; i < n; i += stride) idxs.push(i);
+  if (idxs[idxs.length-1] !== n-1) idxs.push(n-1);
+
+  const sel = i => outSel === 'omega' ? S.om[i] : S.th[i];
+  const anA = i => analytic(d, V, S.t[i])[outSel === 'omega' ? 'om' : 'th'];
+  const tA = idxs.map(i => S.t[i]);
+  const yA = idxs.map(anA);
+  const simIdx = idxs.filter(i => S.t[i] <= simT + 1e-12);
+  const tS = simIdx.map(i => S.t[i]), yS = simIdx.map(sel);
+
+  const yEnd = outSel === 'omega' ? V*d.Kv*1.2 : Math.max(...yA)*1.05;
+  const y0 = outSel === 'omega' ? 0 : Math.min(0, Math.min(...yA));
+  const yLabel = outSel === 'omega' ? 'ω_L = dθ_L/dt (rad/s)' : 'θ_L (rad)';
+
+  drawPlot($('stepOut'), {
+    x0:0, x1:TMAX, y0, y1:yEnd, xLabel:'Time t (s)', yLabel,
+    series:[
+      {x:tA, y:yA, color:'#8a94a6', dash:[6,4], width:1.6},
+      {x:tS, y:yS, color:'#0b5c8f', width:2.4}
+    ],
+    readout: k => {
+      const i = idxs[k];
+      const sim = S.t[i] <= simT + 1e-12 ? fmt(sel(i), 4) : '—';
+      return [`t = ${plain(S.t[i],4)} s`, `simulated = ${sim}`, `closed form = ${plain(anA(i),4)}`];
+    }
+  });
+
+  drawPlot($('stepIn'), {
+    x0:0, x1:TMAX, y0:0, y1:V*1.3, xLabel:'Time t (s)', yLabel:'e_a (V)',
+    series:[{x:[0,0,TMAX], y:[0,V,V], color:'#b7862b', width:2.2}]
+  });
+
+}
+
+function renderStepCheck(){
+  $('stepCheck').innerHTML = `Max |state-space simulation − transfer-function closed form| over the full range: ω<sub>L</sub> = ${plain(maxErr('om'),3)}, θ<sub>L</sub> = ${plain(maxErr('th'),3)}`;
+}
+
+function maxErr(kind){
+  let e = 0;
+  for (let i = 0; i < S.t.length; i++){
+    const a = analytic(S.d, P.Vin, S.t[i])[kind];
+    const s = kind === 'om' ? S.om[i] : S.th[i];
+    e = Math.max(e, Math.abs(a - s));
+  }
+  return e;
+}
+
+/* ---------- animation ---------- */
+function drawGear(g, cx, cy, R, N, ang, color){
+  g.save(); g.translate(cx, cy); g.rotate(ang);
+  g.strokeStyle = color; g.fillStyle = color; g.lineWidth = 2;
+  g.beginPath(); g.arc(0, 0, R, 0, 2*Math.PI); g.stroke();
+  const n = Math.min(Math.round(N), 60);
+  g.beginPath();
+  for (let i = 0; i < n; i++){
+    const a = 2*Math.PI*i/n;
+    g.moveTo(R*Math.cos(a), R*Math.sin(a));
+    g.lineTo((R+6)*Math.cos(a), (R+6)*Math.sin(a));
+  }
+  g.stroke();
+  g.beginPath(); g.moveTo(0, 0); g.lineTo(R-3, 0); g.stroke();
+  g.beginPath(); g.arc(0, 0, 4, 0, 2*Math.PI); g.fill();
+  g.restore();
+}
+function drawDisk(g, cx, cy, R, ang, color){
+  g.save(); g.translate(cx, cy); g.rotate(ang);
+  g.strokeStyle = color; g.fillStyle = '#eef3f8'; g.lineWidth = 2;
+  g.beginPath(); g.arc(0, 0, R, 0, 2*Math.PI); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(0, 0); g.lineTo(R-4, 0); g.stroke();
+  g.beginPath(); g.arc(0, 0, 4, 0, 2*Math.PI); g.fillStyle = color; g.fill();
+  g.restore();
+}
+
+function drawAnimation(){
+  const cv = $('anim'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  const sg = signals(simT);
+  const R1 = 10 + 0.55*P.N1, R2 = 10 + 0.55*P.N2;
+  const xm = 240, ym = 150, x0 = 40, yt = 70, yb = 230;
+  const ink = '#1b2331', blue = '#0b5c8f', gold = '#b7862b';
+  g.strokeStyle = ink; g.fillStyle = ink; g.lineWidth = 2;
+  g.font = '13px "Segoe UI", Arial';
+  const line = (a, b, c, e) => { g.beginPath(); g.moveTo(a, b); g.lineTo(c, e); g.stroke(); };
+
+  // electrical loop
+  line(x0, yt, 120, yt); line(190, yt, xm, yt); line(xm, yt, xm, ym-28);
+  line(xm, ym+28, xm, yb); line(xm, yb, x0, yb); line(x0, yb, x0, ym+10); line(x0, ym-10, x0, yt);
+  g.beginPath(); g.moveTo(120, yt);
+  for (let i = 0; i < 6; i++) g.lineTo(120 + (i+0.5)*70/6, yt + (i % 2 ? -8 : 8));
+  g.lineTo(190, yt); g.stroke();
+  g.lineWidth = 3; line(x0-14, ym-10, x0+14, ym-10); g.lineWidth = 5; line(x0-7, ym+10, x0+7, ym+10); g.lineWidth = 2;
+  g.beginPath(); g.arc(xm, ym, 28, 0, 2*Math.PI); g.stroke();
+  g.fillText('M', xm-5, ym+5);
+  g.fillText(`R_a = ${plain(P.Ra)} Ω`, 118, yt-12);
+  g.fillStyle = blue;
+  g.fillText(`e_a = ${plain(sg.ea)} V    e_b = ${plain(sg.eb)} V    i_a = ${plain(sg.ia)} A    T_m = ${plain(sg.Tm)} N·m`, 20, 262);
+  g.fillStyle = ink;
+
+  // mechanical train
+  const xs = xm + 28 + 12;
+  const gx1 = xs + R1, gx2 = gx1 + R1 + R2, dx = gx2 + R2 + 62, RD = 40;
+  line(xm+28, ym, xs, ym);
+  line(xs, ym, gx1-R1, ym);
+  drawGear(g, gx1, ym, R1, P.N1, sg.thM, blue);
+  drawGear(g, gx2, ym, R2, P.N2, -sg.thL, gold);
+  line(gx2, ym, dx-RD, ym);
+  drawDisk(g, dx, ym, RD, -sg.thL, gold);
+
+  // damper between the load disk and the ground wall
+  const xd = dx + RD + 26, xw = xd + 56 + 26;
+  line(dx+RD, ym, xd, ym);
+  g.strokeRect(xd, ym-14, 56, 28);
+  line(xd+56, ym, xw, ym);
+  line(xw, ym-40, xw, ym+40);
+  g.fillText('D_L', xd+14, ym+34);
+
+  g.fillStyle = blue;
+  g.fillText(`θ_m = ${plain(sg.thM)} rad`, gx1-84, ym-R1-14);
+  g.fillText(`N₁ = ${P.N1}`, gx1-26, ym+R1+20);
+  g.fillStyle = gold;
+  g.fillText(`N₂ = ${P.N2}`, gx2-26, ym+R2+20);
+  g.fillText(`θ_L = ${plain(sg.thL)} rad`, dx-48, ym-RD-14);
+  g.fillText(`ω_L = ${plain(sg.omL)} rad/s`, dx-48, ym+RD+22);
+  g.fillText('J_L', dx-8, ym+RD+40);
+  g.fillStyle = ink;
+  g.fillText('Blue: motor gear N₁ · Gold: load gear N₂ and load shaft', 20, H-12);
+}
+
+function updateLive(){
+  const sg = signals(simT);
+  const bal = P.KT*((P.Vin - sg.eb)/P.Ra) - S.d.Deq*sg.omL;
+  $('liveT').textContent = plain(simT, 4) + ' s';
+  $('liveTL').textContent = plain(sg.thL, 4) + ' rad';
+  $('liveWL').textContent = plain(sg.omL, 4) + ' rad/s';
+  $('liveTM').textContent = plain(sg.thM, 4) + ' rad';
+  $('liveWM').textContent = plain(sg.omM, 4) + ' rad/s';
+  $('liveEB').textContent = plain(sg.eb, 4) + ' V';
+  $('liveIA').textContent = plain(sg.ia, 4) + ' A';
+  $('liveTQ').textContent = plain(sg.Tm, 4) + ' N·m';
+  $('liveBal').textContent = plain(bal, 3) + ' N·m';
+}
+
+function loop(ts){
+  if (running){
+    if (lastTs !== null) simT += (ts - lastTs)/1000*speed;
+    lastTs = ts;
+    if (simT >= TMAX){ simT = TMAX; running = false; }
+  } else {
+    lastTs = null;
+  }
+  drawAnimation();
+  drawStep();
+  updateLive();
+  requestAnimationFrame(loop);
+}
+
+/* ---------- master update ---------- */
+function renderAll(){
+  S = simulate(P, TMAX);
+  if (simT > TMAX) simT = TMAX;
+  renderDerived();
+  renderMath();
+  renderCharacteristics();
+  renderPZ();
+  renderBode();
+  renderStepCheck();
+  drawStep();
+  drawAnimation();
+  updateLive();
+}
+
+/* ---------- wiring ---------- */
+buildParamUI();
+syncControls();
+
+document.querySelectorAll('[data-action]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const a = btn.dataset.action;
+    if (a === 'run'){ if (simT >= TMAX) simT = 0; running = true; }
+    if (a === 'pause'){ running = false; }
+    if (a === 'restart'){ simT = 0; running = true; }
+    if (a === 'reset'){
+      running = false; simT = 0; TMAX = 5; $('tmaxIn').value = 5;
+      renderAll();
+    }
+  });
+});
+$('speedSel').addEventListener('change', e => speed = parseFloat(e.target.value));
+$('outSel').addEventListener('change', e => { outSel = e.target.value; renderAll(); });
+$('tmaxIn').addEventListener('change', e => {
+  let v = parseFloat(e.target.value);
+  if (!Number.isFinite(v)) v = 5;
+  TMAX = Math.min(60, Math.max(0.5, v));
+  e.target.value = TMAX;
+  renderAll();
+});
+$('zoomIn').addEventListener('click', () => { TMAX = Math.max(0.5, TMAX/2); $('tmaxIn').value = TMAX; renderAll(); });
+$('zoomOut').addEventListener('click', () => { TMAX = Math.min(60, TMAX*2); $('tmaxIn').value = TMAX; renderAll(); });
+$('resetParams').addEventListener('click', () => { P = {...DEFAULTS}; syncControls(); renderAll(); });
+$('bodeSel').addEventListener('change', e => { bodeSel = e.target.value; renderAll(); });
+$('asymChk').addEventListener('change', e => { showAsym = e.target.checked; renderAll(); });
+$('inspect').addEventListener('input', e => { inspectPos = +e.target.value/1000; renderBode(); });
+
+function zoomBode(factor){
+  const cur = bodeRange || [S.d.pole/100, S.d.pole*100];
+  const c = Math.sqrt(cur[0]*cur[1]);
+  const half = Math.log10(cur[1]/cur[0])*factor/2;
+  bodeRange = [c*Math.pow(10, -half), c*Math.pow(10, half)];
+  renderBode();
+}
+$('bZoomIn').addEventListener('click', () => zoomBode(0.5));
+$('bZoomOut').addEventListener('click', () => zoomBode(2));
+$('bAuto').addEventListener('click', () => { bodeRange = null; renderBode(); });
+
+attachHover($('stepOut'), $('stepRead'));
+attachHover($('bodeMag'), $('bodeMagRead'));
+attachHover($('bodePh'), $('bodePhRead'));
+
+renderAll();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
